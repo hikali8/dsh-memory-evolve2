@@ -1,10 +1,8 @@
-# dsh-memory-evolve bundle patch: inserts the host row into the profile's
-# plugin roster. The browser half rides the package's `dsh.client` manifest
-# (the client registry serves lib/client.js), and this row materializes the
-# memory / skills / todos / CLI-dispatch host plugin on boot.
-# Install with `dsh plugin --profile <name> add <path-or-git-url>`; the bundle
-# patch is applied automatically, so do NOT insert this row again in the
-# profile patch (duplicate ids crash the loader).
+# dsh-memory-evolve2 bundle patch：把宿主插件行插进 profile 的插件表。
+# 安装方式一（推荐）：dsh plugin --profile web add <本地路径> —— 本文件会被自动应用，
+#   因此**不要**再在 profile 的 cordis.patch.yml 里手工插同一个 id（重复 id 会崩加载器）。
+# 安装方式二：手工复制包进 node_modules，然后在 profile patch 里插一行 —— 此时本文件的
+#   insert 不会被应用，用哪条路径都只能选一个。
 - insert:
-    - id: dsh-memory-evolve
-      name: 'dsh-memory-evolve'
+    - id: dsh-memory-evolve2
+      name: 'dsh-memory-evolve2'
