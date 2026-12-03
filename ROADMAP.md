@@ -1,7 +1,7 @@
 # ROADMAP
 
 > 2026-12-04 收口：P0 → P6 全部落地，设置页九个内页；测试 62 条全绿。
-> 本文只记「做了什么 / 明确不做什么」，实现在 `lib/`，坑与排查手法在 `docs/安装记录.md`。
+> 本文只记「做了什么 / 明确不做什么」，实现在 `lib/`，坑与排查手法在 `docs/安装.md`。
 
 ## 已完成
 
@@ -33,6 +33,7 @@
 - **点击被宿主宽度把手吞掉（2026-12-04 五改）**：症状——鼠标在面板上变 `col-resize`、拖动改的是消息区宽度，且左栏文件树/日志栏/确认区栏、右栏「日历」按钮都点不动；「轨迹」页没这毛病。成因（宿主源码实证）：会话视图里有两根 `.wSkVaW_widthHandle`（`position:absolute; top:0; bottom:0; z-index:0; cursor:col-resize; width:min(10px, …)`，`data-side=left` 用 `right:calc(50% + --dsh-chat-content-width/2 + 24px)`、`data-side=right` 用对称的 `left`），横跨整列且不随视图切换消失；`conversation.view` 里注册的面板根节点是静态布局，就排在它们下面，pointer 事件被把手先接走。`轨迹` 页不受影响是因为它自己的根 `.Y0dWHa_split` 本就是 `position:relative`。修法：面板根（记忆 `MemoryPanel`、待办 `TodoPanel`）加 `position:'relative'; zIndex:1`，盖住 `z-index:0` 那一层即可（不往 11 抬，免得盖住布局层的右侧栏把手）。测试里钉住 `element.props.style.position === 'relative'` 与 `zIndex === 1`（根节点没有 DOM 可断言的命中测试，只能钉样式声明）。
 - **待办面板右边永远「暂无条目」（2026-12-04 六改）**：症状——左栏「本项目」计数是 1、点开右栏说「暂无条目」。成因：`todoPayload` 拿的是 `runTodoAction(…, 'list', …)` 的返回值，而那个返回值是**给人读的摘要**（`tracks` + `message` 文本 + `total/pending`），**`list` 分支根本不返回 `items`**；面板 `.filter(item => item.track === track)` 于是永远过滤空数组。修法：web 层直接调 `listTodos`（结构化那份），自己拼 `{ ok, date, tracks, items, total, pending, overdue, cwd }`；`runTodoAction` 保持只回摘要（工具结果不带全量 items，别撑大模型输入）。回归断言在 `tests/memory.test.js` 的 Web 用例里（写一条 `MEM/archive/TODO.md` → `GET api/todo?track=&all=0` → `items.length === 1`、`track === 'project'`、id/象限/正文逐项对）。**这是宿主半改动，要重启 dsh 才生效**（前两次的日历与 z-index 都只是客户端）。
 - **数量上限改成两条合计（2026-12-04 七改，作者本人定）**：原先是按层分四项（本项目注入 6 / 本项目归档 6 / 全局注入 3 / 全局归档 3），改成 **注入全文 ≤8、归档 ≤13**（本项目 + 全局合计，不分区）；归档额度更大是因为每个注入文件都可能有一个 `*-archive.md` 版本落进归档。改动点：`layout.js` 的 `CAPS` 只剩 `injected/archive` 两键、`paths.js` 的分桶从四个变两个、`web.js` 的 `counts` 同步、面板设置页文案改成「上限：注入 x/8，归档 y/13」。回归断言：8 个注入文件**不**告警、第 9 个才告警且消息里带「上限 8」（`tests/memory.test.js`）。**只告警不删文件**这条不变。
+- **面板跟着会话走（2026-12-04 八改，修「切换工作区后记忆栏还显示旧工作区」）**：槽位 `inject(sessionId)` 把当前会话 id 交给面板，面板每个请求都带 `session=`；宿主 `workspaceOfSession()` 按 `<DSH_HOME>/sessions/<编码工作区>/<会话 id>` 反查回路径（`cwdOf` 优先级：显式 `cwd` > 会话 id > 上一次见到的 cwd）。`guardPath` 也走这条解析，所以**给别的工区存文件不会再被按本工区拦下**。认不出的会话 id 退回老行为，不报错。
 
 ### 书签 / 画板 / 全景
 

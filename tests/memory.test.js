@@ -14,6 +14,7 @@ import { scanMemory, trackLocation } from '../lib/paths.js'
 import { renderSnapshot } from '../lib/snapshot.js'
 import { confirmPending, discardPending, enqueue, listPending } from '../lib/pending.js'
 import { WEB_PREFIX, applyWeb } from '../lib/web.js'
+import { workspaceOfSession } from '../lib/index.js'
 
 test('Web：路由前缀不许带结尾斜杠（宿主 prefix 匹配规则）', () => {
   assert.equal(WEB_PREFIX.endsWith('/'), false)
@@ -284,4 +285,50 @@ test('Web：树/设置/读/存/守卫', async () => {
   assert.equal(todo.json.items[0].id, '37nr')
   assert.equal(todo.json.items[0].quadrant, 'q2')
   assert.equal(todo.json.items[0].content, '重启 dsh 后验收')
+})
+
+test('会话 id → 工作区：按 sessions/<编码工作区>/<会话 id> 反查', () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
+  const prev = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    const sessionId = '11111111-2222-3333-4444-555555555555'
+    mkdirSync(join(home, 'sessions', '--D-other--', sessionId), { recursive: true })
+    assert.equal(workspaceOfSession(sessionId), 'D:/other')
+    assert.equal(workspaceOfSession('nope'), undefined)
+    // 这个 id 来自客户端：路径穿越与分隔符一律拒绝
+    assert.equal(workspaceOfSession('../etc'), undefined)
+    assert.equal(workspaceOfSession('a/b'), undefined)
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prev
+  }
+})
+
+test('Web：面板跟着会话走（带 session 就查那个会话的工作区）', async () => {
+  const { cwd, config } = fixture()
+  const other = mkdtempSync(join(tmpdir(), 'mem2-other-'))
+  mkdirSync(join(other, 'MEM'), { recursive: true })
+  writeFileSync(join(other, 'MEM', 'KEY_NOTE.md'), composeFile('[2026-02-02] 乙\n', { format: 'timestamp' }))
+  let handler
+  const ctx = { webServer: { register: (route) => { handler = route.handler; return () => {} } }, effect: () => () => {} }
+  const deps = {
+    store: new MemoryStore(config),
+    archive: new ArchiveStore(config),
+    cwdIndex: { note() {}, current() { return cwd }, workspaceOfSession(id) { return id === 'SID-OTHER' ? other : undefined } },
+  }
+  applyWeb(ctx, config, deps)
+  const call = (path) =>
+    new Promise((resolve) => {
+      const res = { writeHead(status) { this.status = status }, end(text) { resolve({ status: this.status, json: text ? JSON.parse(text) : undefined }) } }
+      handler({ method: 'GET', url: path, on: (ev, fn) => { if (ev === 'data') setTimeout(() => fn(Buffer.from('')), 0) } }, res)
+    })
+  const viaSession = await call('/memory-evolve2/api/tree?session=SID-OTHER')
+  assert.equal(viaSession.json.ok, true)
+  assert.equal(viaSession.json.cwd, other)
+  assert.equal(viaSession.json.groups[0].files.some((row) => row.name === 'KEY_NOTE.md'), true)
+  // 认不出的会话 id 退回老行为（上一次见到的 cwd），不许报错也不许给空
+  const unknown = await call('/memory-evolve2/api/tree?session=UNKNOWN')
+  assert.equal(unknown.json.ok, true)
+  assert.equal(unknown.json.cwd, cwd)
 })

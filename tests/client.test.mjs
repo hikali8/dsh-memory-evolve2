@@ -160,6 +160,11 @@ test('客户端：记忆面板把分组里的文件行画出来', async () => {
   assert.equal(memoryHub.spec.label(), '记忆')
   assert.equal(todoHub.spec.label(), '待办')
   assert.equal(settings.spec.label(), 'DSH记忆')
+  // 槽位必须把当前会话 id 交给面板，否则面板只能显示上一次见到的工作区
+  assert.equal(typeof memoryHub.spec.inject, 'function')
+  assert.equal(typeof todoHub.spec.inject, 'function')
+  assert.deepEqual(memoryHub.spec.inject('SID-9'), { sessionId: 'SID-9' })
+  assert.deepEqual(todoHub.spec.inject('SID-9'), { sessionId: 'SID-9' })
   const component = memoryHub.render
 
   globalThis.fetch = (url) => {
@@ -178,20 +183,21 @@ test('客户端：记忆面板把分组里的文件行画出来', async () => {
   globalThis.__probe = []
   // 槽位注册的是 () => h(MemoryPanel)，所以要先取出那一层再当组件函数跑，
   // 否则 hooks 会在拍平文本时被调用，effect 永远不执行。
-  const panel = component({}).type
+  const panel = component({ sessionId: 'SID-9' }).type
   assert.equal(typeof panel, 'function')
 
   // 渲染 + 跑 effect + 让 promise 落地 + 重渲染，直到稳定
   let element = null
   for (let round = 0; round < 6; round += 1) {
     shim.reset()
-    element = panel({})
+    element = panel({ sessionId: 'SID-9' })
     for (const effect of shim.takeEffects()) effect()
     await new Promise((resolve) => setTimeout(resolve, 5))
     shim.clearDirty()
   }
 
   console.log('fetch calls:', JSON.stringify(globalThis.__probe))
+  assert.equal(globalThis.__probe.every((url) => url.includes('session=SID-9')), true, '每个请求都要带上会话 id：' + JSON.stringify(globalThis.__probe))
   const text = textOf(element)
   console.log('render text:', text.slice(0, 200))
   assert.match(text, /本地记忆/)
